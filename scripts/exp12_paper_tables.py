@@ -116,13 +116,17 @@ def codec_table(frames: dict[str, pd.DataFrame]) -> list[str]:
              + ", ".join(s[s.pareto].sort_values("Dseq").index) for m, s in summaries.items()]
     lines.append(r"""\begin{table}[htbp]
 \centering
-\caption{Codec settings on the codec sweep shapes.  Ratio is the median
-compression ratio over the sweep cells (9 for ecephys, 6 for ophys).  R, C,
-$D_\mathrm{seq}$, and $D_\mathrm{rand}$ are geometric means over the cells of
-the compression ratio, the write CPU time, and the h5py read CPU time of the
-full-pass pattern (E1, O1) and of the random pattern (E3, O3), each divided
-by the gzip~4 value of the same cell.  Rows are ordered by the ecephys R.
-$\ast$: on the Pareto front of R and $D_\mathrm{seq}$ for that modality.}
+\caption{How each codec setting compares with gzip~4, the default of
+h5py, HDMF, and NeuroConv.  Ratio is the compression ratio (uncompressed
+size divided by stored size; higher means a smaller file), the median over
+the codec sweep shapes of the three datasets.  The other columns divide
+each setting's value by gzip~4's on the same file and average over the
+files (geometric mean): the compression ratio (above 1: smaller files than
+gzip~4), the processor time to write, and the processor time to read the
+whole recording in batches (E1, O1) and to read at random times (E3, O3)
+(below 1: faster than gzip~4).  Rows are ordered by the ecephys compression
+ratio.  $\ast$: a best trade-off for that modality; no other setting both
+compressed more and read the whole recording faster.}
 \label{tab:codecs}
 \small
 \begin{adjustbox}{max width=\textwidth}
@@ -130,7 +134,10 @@ $\ast$: on the Pareto front of R and $D_\mathrm{seq}$ for that modality.}
 \toprule
  & \multicolumn{6}{c}{Ecephys} & \multicolumn{6}{c}{Ophys} \\
 \cmidrule(lr){2-7}\cmidrule(lr){8-13}
-Codec setting & Ratio & R & C & $D_\mathrm{seq}$ & $D_\mathrm{rand}$ & & Ratio & R & C & $D_\mathrm{seq}$ & $D_\mathrm{rand}$ & \\
+ & & \multicolumn{4}{c}{Relative to gzip~4} & & & \multicolumn{4}{c}{Relative to gzip~4} & \\
+\cmidrule(lr){3-6}\cmidrule(lr){9-12}
+ & & & & \multicolumn{2}{c}{Read} & & & & & \multicolumn{2}{c}{Read} & \\
+Codec setting & Ratio & Ratio & Write & Batches & Random & & Ratio & Ratio & Write & Batches & Random & \\
 \midrule""")
     for setting in summaries["ecephys"].sort_values("R", ascending=False).index:
         cells = []
@@ -152,17 +159,23 @@ def seconds(value: float) -> str:
 
 
 SHAPE_CAPTIONS = {
-    "ecephys": r"""\caption{Ecephys read wall time by chunk shape with gzip~4, in seconds,
-median over the three datasets: a full pass for E1 and E2, and one sample
-for E3 and E4.  Reads ran with PyNWB's 32~MiB cache, and E1 and E2 also
-with the fitted cache where the batch splits chunks (otherwise blank).
-Ratio is the median compression ratio.  The last row is the unchunked,
-uncompressed baseline.  $\dagger$: the read of at least one dataset
-stopped early, so the time is a lower bound.}
+    "ecephys": r"""\caption{Electrophysiology: time to read with each chunk shape, all
+compressed with gzip~4, in seconds (elapsed time, median over the three
+datasets).  E1 and E2 read the whole 20-minute recording in batches of
+1~s and 100~s across all channels; E3 reads 20 random half-second
+batches; E4 reads 1~s of 32 neighboring channels.  The 32~MiB columns use
+the chunk cache PyNWB sets; the fitted columns use a cache large enough to
+hold every chunk one batch passes through, and are blank where the batches
+line up with the chunks and the cache makes no difference.  Ratio is the
+compression ratio.  The last row is the same data stored without chunks or
+compression.  $\dagger$: stopped early for at least one dataset, so the
+true time is longer.}
 \label{tab:ecephys-shapes}""",
-    "ophys": r"""\caption{Ophys read wall time by chunk shape with gzip~4, in seconds,
-median over the three datasets: a full pass for O1 and O2, and one sample
-for O3 and O4 (a full pass of one patch).  Columns and marks as in
+    "ophys": r"""\caption{Optical physiology: time to read with each chunk shape, all
+compressed with gzip~4, in seconds (elapsed time, median over the three
+datasets).  O1 and O2 read the whole movie in batches of 500 and 5,000
+frames; O3 reads one frame at a random time; O4 reads a $16 \times 16$
+pixel patch through the whole movie.  Columns and marks as in
 Table~\ref{tab:ecephys-shapes}.}
 \label{tab:ophys-shapes}""",
 }
