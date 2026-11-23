@@ -14,15 +14,18 @@ exp12_read_patterns.py), is a task in scripts/exp12_read_schedule.tsv, with thes
     cache      chunk cache setting, 1mib, 8mib, 32mib, or fitted
 
 Stage 1 reads every stage 1 configuration and the unchunked file of each dataset. Stage 2 reads
-the stage 2 configurations and reads again the stage 1 configurations on the shapes outside the
-codec sweep (no compression, gzip 4, and the library defaults), so every comparison between
-codec settings on one shape comes from the same read run. Stage 2 has tasks only once
-exp12_configs.STAGE2_SETTINGS is filled in.
+the stage 2 configurations and reads again the stage 1 configurations they are compared with:
+every stage 1 configuration on the shapes outside the codec sweep (no compression, gzip 4, and
+the library defaults), and on the codec sweep shapes, the configurations with no compression,
+gzip 4, or a stage 2 setting. Every comparison between codec settings on one shape, and between
+shapes at one codec setting, then comes from the same read run, and the stage 2 settings, chosen
+from the stage 1 reads of the codec sweep shapes, are also measured on those shapes in a run they
+were not chosen from. Stage 2 has tasks only once exp12_configs.STAGE2_SETTINGS is filled in.
 
 On the chunk shapes and patterns in FITTED_ONLY_READS, the reads that caches_for runs with every
 cache setting (exp12_read_patterns.py) run with the fitted cache only, except for the settings in
-FULL_CACHE_SETTINGS, which stage 1 reads with every cache, and the stage 2 picks, which stage 2
-reads with the other caches.
+FULL_CACHE_SETTINGS, which stage 1 reads with every cache. Stage 2 reads the stage 2 picks on
+these shapes with every cache.
 
 The tasks of each stage are in a random order with a fixed seed, and the stage 2 tasks follow the
 stage 1 tasks, so adding stage 2 leaves every stage 1 task number unchanged. The reads running
@@ -41,7 +44,8 @@ from pathlib import Path
 import numpy as np
 
 from exp12_configs import (
-    CODEC_SWEEP_CHUNKS, CONFIG_DIR, DATASETS, STAGE2_SETTINGS, Config, config_table_path, load_configs,
+    CODEC_SWEEP_CHUNKS, CONFIG_DIR, DATASETS, DEFAULT_CHUNKS_SETTING, STAGE2_SETTINGS, Config, config_table_path,
+    load_configs,
 )
 from exp12_read_patterns import caches_for, modality_patterns
 
@@ -58,7 +62,6 @@ SEED = 1212
 # FULL_CACHE_SETTINGS and the stage 2 picks.
 FITTED_ONLY_READS = {"EC1M": ("e1",)}
 FULL_CACHE_SETTINGS = (("none", None, "none"), ("gzip", 4, "none"))
-
 
 
 @dataclass(frozen=True)
@@ -87,13 +90,12 @@ def chunk_label(config_id: str) -> str:
     return config_id.split("-")[0]
 
 
-def file_reads(label: str, row: int | None, config: Config | None, caches: str = "all",
-               patterns: tuple[str, ...] = ()) -> list[tuple]:
+def file_reads(label: str, row: int | None, config: Config | None,
+               fitted_only: tuple[str, ...] = ()) -> list[tuple]:
     """(label, row, config_id, pattern, path, cache) of the reads of one test file.
 
-    caches selects among the reads of the given patterns that caches_for runs with the fitted
-    cache and others: "all" keeps every read of the file, "fitted" keeps the fitted cache only for
-    those reads and every other read, and "others" keeps only the other caches of those reads.
+    The reads of the patterns in fitted_only that caches_for runs with the fitted cache and others
+    run with the fitted cache only.
     """
     modality = label.rstrip("0123456789")
     chunks = None if config is None else config.chunks
@@ -105,22 +107,25 @@ def file_reads(label: str, row: int | None, config: Config | None, caches: str =
     for pattern in modality_patterns(modality):
         for path in paths:
             settings = caches_for(pattern, path, chunks)
-            selected = pattern.name in patterns and "fitted" in settings
-            if caches == "fitted" and selected:
+            if pattern.name in fitted_only and "fitted" in settings:
                 settings = ("fitted",)
-            elif caches == "others":
-                settings = tuple(c for c in settings if c != "fitted") if selected else ()
             for cache in settings:
                 reads.append((label, row, config_id, pattern.name, path, cache))
     return reads
+
+
+def read_in_stage2(config: Config, prefix: str) -> bool:
+    """Whether the stage 2 reads include this configuration (see the module docstring)."""
+    if config.stage == 2 or chunk_label(config.config_id) not in CODEC_SWEEP_CHUNKS[prefix]:
+        return True
+    baselines = [("none", None, "none"), (*DEFAULT_CHUNKS_SETTING, "none")]
+    return (config.codec, config.level, config.shuffle) in baselines + STAGE2_SETTINGS[prefix]
 
 
 def build_schedule() -> list[ReadTask]:
     reads: dict[int, list[tuple]] = {1: [], 2: []}
     has_stage2 = False
     for label, spec in DATASETS.items():
-        sweep = CODEC_SWEEP_CHUNKS[spec["prefix"]]
-        picks = STAGE2_SETTINGS[spec["prefix"]]
         reads[1] += file_reads(label, None, None)
         for row, config in enumerate(load_configs(config_table_path(label)), start=1):
             has_stage2 |= config.stage == 2
@@ -128,11 +133,9 @@ def build_schedule() -> list[ReadTask]:
             restricted = () if setting in FULL_CACHE_SETTINGS else FITTED_ONLY_READS.get(
                 chunk_label(config.config_id), ())
             if config.stage == 1:
-                reads[1] += file_reads(label, row, config, "fitted", restricted)
-            if config.stage == 2 or chunk_label(config.config_id) not in sweep:
+                reads[1] += file_reads(label, row, config, restricted)
+            if read_in_stage2(config, spec["prefix"]):
                 reads[2] += file_reads(label, row, config)
-            elif restricted and setting in picks:
-                reads[2] += file_reads(label, row, config, "others", restricted)
     if not has_stage2:
         reads[2] = []
 
