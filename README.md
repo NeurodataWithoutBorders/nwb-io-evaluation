@@ -340,3 +340,10 @@ To summarize the results in one table, one row per task:
 ```bash
 python scripts/exp12_read_results.py read_output read_summary.tsv
 ```
+
+To compile the write stats and read results of one modality and stage in one table, one row per test file with a group of columns per read (documented in `scripts/exp12_results.py`):
+
+```bash
+mkdir -p results
+python scripts/exp12_results.py $MODALITY results/exp12_${MODALITY}_stage1.tsv --stage 1
+```
