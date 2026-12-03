@@ -37,3 +37,10 @@
 ## Before the writes
 
 - Check that `write_output/` has no Lustre layout of its own (`lfs getstripe -d write_output`), so the test files get the scratch filesystem's default layout described in the README.
+
+## Beyond the paper
+
+**When:** after the paper's recommendations are settled.
+
+- A tool that estimates the best compression and chunking for a given source dataset: from a sample of the data and the analyses it will serve, it measures compression ratio and write and read cost for the candidate settings (as `exp12_window_check.py` does for compression ratio) and recommends a configuration, with the reasoning of the paper's recommendations.
+- A website with the latest benchmark results, linking to the scripts on GitHub, updated each year with new versions of the software (HDF5, h5py, hdf5plugin, python-blosc2, b2h5py, PyNWB). The Blosc2 check showed that a new python-blosc2 release can change b2h5py's read time by more than 20 times, so results need a date and the software versions next to them.
