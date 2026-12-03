@@ -6,7 +6,7 @@
 #SBATCH --partition=lr7
 #SBATCH --ntasks-per-node=1
 #SBATCH --cpus-per-task=1
-#SBATCH --mem-per-cpu=32G
+#SBATCH --mem-per-cpu=48G
 #SBATCH --export=NONE
 
 # One write from scripts/exp12_write_schedule.tsv:
