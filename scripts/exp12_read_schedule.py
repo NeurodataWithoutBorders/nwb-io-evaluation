@@ -14,18 +14,22 @@ exp12_read_patterns.py), is a task in scripts/exp12_read_schedule.tsv, with thes
     cache      chunk cache setting, 1mib, 8mib, 32mib, or fitted
 
 Stage 1 reads every stage 1 configuration and the unchunked file of each dataset. Stage 2 reads
-the stage 2 configurations and reads again the stage 1 configurations they are compared with:
-every stage 1 configuration on the shapes outside the codec sweep (no compression, gzip 4, and
-the library defaults), and on the codec sweep shapes, the configurations with no compression,
-gzip 4, or a stage 2 setting. Every comparison between codec settings on one shape, and between
-shapes at one codec setting, then comes from the same read run, and the stage 2 settings, chosen
-from the stage 1 reads of the codec sweep shapes, are also measured on those shapes in a run they
-were not chosen from. Stage 2 has tasks only once exp12_configs.STAGE2_SETTINGS is filled in.
+the stage 2 configurations and reads again the stage 1 configurations they are compared with,
+with every read of stage 1: the unchunked file, every stage 1 configuration on the shapes outside
+the codec sweep (no compression, gzip 4, and the library defaults), and on the codec sweep shapes,
+the configurations with no compression, gzip 4, or a stage 2 setting. Every comparison between
+codec settings on one shape, and between shapes at one codec setting, then comes from the same
+read run, and the stage 2 settings, chosen from the stage 1 reads of the codec sweep shapes, are
+also measured on those shapes in a run they were not chosen from. Stage 2 also reads every other
+configuration on the codec sweep shapes once, with the read that ranks the codec settings in the
+stage 2 rule (ranking_read), so the ranking that chose the stage 2 settings can be measured again
+in a second run. Stage 2 has tasks only once exp12_configs.STAGE2_SETTINGS is filled in.
 
 On the chunk shapes and patterns in FITTED_ONLY_READS, the reads that caches_for runs with every
 cache setting (exp12_read_patterns.py) run with the fitted cache only, except for the settings in
-FULL_CACHE_SETTINGS, which stage 1 reads with every cache. Stage 2 reads the stage 2 picks on
-these shapes with every cache.
+FULL_CACHE_SETTINGS, which stage 1 reads with every cache. Stage 2 reads every file with every
+cache that caches_for gives, except the files of the stage 2 settings outside
+exp12_configs.STAGE2_ALL_CACHE_SETTINGS, which it reads without the 1 MiB and 8 MiB caches.
 
 The tasks of each stage are in a random order with a fixed seed, and the stage 2 tasks follow the
 stage 1 tasks, so adding stage 2 leaves every stage 1 task number unchanged. The reads running
@@ -44,22 +48,27 @@ from pathlib import Path
 import numpy as np
 
 from exp12_configs import (
-    CODEC_SWEEP_CHUNKS, CONFIG_DIR, DATASETS, DEFAULT_CHUNKS_SETTING, STAGE2_SETTINGS, Config, config_table_path,
-    load_configs,
+    CODEC_SWEEP_CHUNKS, CONFIG_DIR, DATASETS, DEFAULT_CHUNKS_SETTING, STAGE2_ALL_CACHE_SETTINGS, STAGE2_SETTINGS,
+    Config, config_table_path, load_configs,
 )
-from exp12_read_patterns import caches_for, modality_patterns
+from exp12_read_patterns import DEFAULT_CACHE, PATTERNS, caches_for, modality_patterns
 
 SCHEDULE_PATH = CONFIG_DIR / "exp12_read_schedule.tsv"
 COLUMNS = ("task", "stage", "label", "row", "config_id", "pattern", "path", "cache")
 UNCHUNKED = "unchunked"
 SEED = 1212
 
+# The full-pass pattern of each modality, whose read CPU time ranks the codec settings in the stage 2
+# rule (D at exp12_configs.STAGE2_SETTINGS).
+RANKING_PATTERNS = {"ecephys": "e1", "ophys": "o1"}
+
 # Patterns on codec sweep shapes whose reads with a cache smaller than one row of chunks cost too
 # much to run for every codec setting. On EC1M an e1 read touches 384 chunks of 7.2 MB, one per
 # channel, and a cache smaller than the row decompresses each again for every read that touches
-# it, 120 times per pass: about 3.3 TB per pass, or about 6 hours. Codec settings are compared on
-# these reads with the fitted cache, and the small caches are measured for the settings in
-# FULL_CACHE_SETTINGS and the stage 2 picks.
+# it, 120 times per pass: about 3.3 TB per pass, which took 3 to 3.6 hours with gzip 4. Codec
+# settings are compared on these reads with the fitted cache, and the small caches are measured for
+# the settings in FULL_CACHE_SETTINGS and, in stage 2, for STAGE2_ALL_CACHE_SETTINGS.
+SMALL_CACHES = ("1mib", "8mib")
 FITTED_ONLY_READS = {"EC1M": ("e1",)}
 FULL_CACHE_SETTINGS = (("none", None, "none"), ("gzip", 4, "none"))
 
@@ -91,11 +100,11 @@ def chunk_label(config_id: str) -> str:
 
 
 def file_reads(label: str, row: int | None, config: Config | None,
-               fitted_only: tuple[str, ...] = ()) -> list[tuple]:
+               fitted_only: tuple[str, ...] = (), small_caches: bool = True) -> list[tuple]:
     """(label, row, config_id, pattern, path, cache) of the reads of one test file.
 
     The reads of the patterns in fitted_only that caches_for runs with the fitted cache and others
-    run with the fitted cache only.
+    run with the fitted cache only. Without small_caches, no read runs with a cache in SMALL_CACHES.
     """
     modality = label.rstrip("0123456789")
     chunks = None if config is None else config.chunks
@@ -109,9 +118,20 @@ def file_reads(label: str, row: int | None, config: Config | None,
             settings = caches_for(pattern, path, chunks)
             if pattern.name in fitted_only and "fitted" in settings:
                 settings = ("fitted",)
+            if not small_caches:
+                settings = tuple(c for c in settings if c not in SMALL_CACHES)
             for cache in settings:
                 reads.append((label, row, config_id, pattern.name, path, cache))
     return reads
+
+
+def ranking_read(label: str, row: int, config: Config) -> tuple:
+    """(label, row, config_id, pattern, path, cache) of the read whose CPU time is D in the stage 2
+    rule: the full-pass pattern through h5py, with the fitted cache where caches_for runs the
+    pattern with it on this chunk shape, and 32 MiB otherwise, so each chunk is decompressed once."""
+    pattern = PATTERNS[RANKING_PATTERNS[label.rstrip("0123456789")]]
+    cache = "fitted" if "fitted" in caches_for(pattern, "h5py", config.chunks) else DEFAULT_CACHE
+    return (label, row, config.config_id, pattern.name, "h5py", cache)
 
 
 def read_in_stage2(config: Config, prefix: str) -> bool:
@@ -127,6 +147,7 @@ def build_schedule() -> list[ReadTask]:
     has_stage2 = False
     for label, spec in DATASETS.items():
         reads[1] += file_reads(label, None, None)
+        reads[2] += file_reads(label, None, None)
         for row, config in enumerate(load_configs(config_table_path(label)), start=1):
             has_stage2 |= config.stage == 2
             setting = (config.codec, config.level, config.shuffle)
@@ -135,7 +156,11 @@ def build_schedule() -> list[ReadTask]:
             if config.stage == 1:
                 reads[1] += file_reads(label, row, config, restricted)
             if read_in_stage2(config, spec["prefix"]):
-                reads[2] += file_reads(label, row, config)
+                prefix = spec["prefix"]
+                small = setting not in STAGE2_SETTINGS[prefix] or setting in STAGE2_ALL_CACHE_SETTINGS[prefix]
+                reads[2] += file_reads(label, row, config, small_caches=small)
+            else:
+                reads[2].append(ranking_read(label, row, config))
     if not has_stage2:
         reads[2] = []
 

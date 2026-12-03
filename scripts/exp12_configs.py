@@ -191,27 +191,44 @@ CODEC_SWEEP_CHUNKS = {"EC": ("EC384M", "EC32M", "EC1M"), "OC": ("OCframeM", "OCt
 #
 #     R  compression ratio (write stats)
 #     D  read CPU time of the full-width sequential pattern (E1 or O1) without b2h5py, with the
-#        largest chunk cache the cell was read with, median over repeats
+#        fitted cache where the cell was read with it and 32 MiB otherwise, so each chunk is
+#        decompressed once, median over repeats
 #     C  write CPU time of the series, cpu_series_s - cpu_source_read_s
 #
 # Each is divided by the gzip 4 (no shuffle) value of the same cell, and the settings are compared
 # on the geometric mean over the modality's cells. The ophys cells include ophys1, whose
 # compression ratio is close to 1 for every setting, so the ophys means of R differ less than those
-# of ophys2 and ophys3 alone. Ratios within 1% of each other count as equal, and the setting with
-# the lower D ranks first among them. The picks:
+# of ophys2 and ophys3 alone. Ratios within 1% of the highest count as equal, and the setting with
+# the lower D ranks first among them; a ratio within 1% of gzip 4's counts as R >= 1. The picks:
 #
 #     1  fastest to read: lowest D among settings with R >= 1
-#     2  smallest that reads and writes at an acceptable cost: highest R among settings with D <= 1
-#        and C no higher than gzip 9's
-#     3  smallest in the HDF5 library: the gzip setting picked by rule 2 among gzip settings only
-#     4  Blosc2, so the b2h5py read factor covers every shape: lowest D among Blosc2 settings with
-#        R >= 1. When pick 1 is a Blosc2 setting, this pick is the lowest D among lz4 and zstd
-#        settings with R >= 1, so both plugin families are covered.
+#     2  smallest that reads no slower than gzip 4 and compresses as fast as it records: highest R
+#        among settings with D <= 1 whose every file compresses within 1 second of CPU time per
+#        second of recording
+#     3  smallest that compresses fast enough: highest R among settings whose every file compresses
+#        within 6 seconds of CPU time per second of recording (exp12_stage2_picks.WRITE_BUDGET), so
+#        a recording of 2 probe-hours compressed on one core is ready overnight
+#     4 to 6  rules 1 to 3 applied to the gzip settings only, which need no plugin
 #
-# STAGE2_SETTINGS holds the distinct picks other than gzip 4, which every shape already has.
-# TODO: fill in by this rule once the stage 1 reads finish, then regenerate the tables and the
-# write schedule.
-STAGE2_SETTINGS: dict[str, list[tuple[str, int | None, str]]] = {"EC": [], "OC": []}
+# STAGE2_SETTINGS holds the distinct picks other than gzip 4, which every shape already has, as
+# exp12_stage2_picks.py chose them from the stage 1 results (results/exp12_stage2_picks.tsv).
+# STAGES.md lists which pick each setting is.
+STAGE2_SETTINGS: dict[str, list[tuple[str, int | None, str]]] = {
+    "EC": [("blosc2-lz4hc", 5, "bitshuffle"), ("blosc2-zstd", 6, "bitshuffle"), ("blosc2-zstd", 9, "bitshuffle"),
+           ("gzip", 6, "shuffle")],
+    "OC": [("blosc2-lz4hc", 9, "shuffle"), ("blosc2-zstd", 6, "bitshuffle"), ("blosc2-zstd", 9, "shuffle"),
+           ("gzip", 6, "shuffle")],
+}
+
+# The stage 2 setting that stage 2 reads with every chunk cache setting: pick 1, the fastest to
+# read, when it is not gzip 4. Stage 2 reads the other stage 2 settings without the 1 MiB and 8 MiB
+# caches (exp12_read_schedule.py). The small caches slow the reads that cut across chunks by
+# decompressing chunks again, and one fast setting measures how much a faster codec reduces that
+# cost.
+STAGE2_ALL_CACHE_SETTINGS: dict[str, list[tuple[str, int | None, str]]] = {
+    "EC": [("blosc2-lz4hc", 5, "bitshuffle")],
+    "OC": [("blosc2-lz4hc", 9, "shuffle")],
+}
 
 
 # Full-length shape and dtype of each benchmarked series in its source NWB file.

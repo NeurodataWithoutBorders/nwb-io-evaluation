@@ -43,7 +43,7 @@ import numpy as np
 
 from exp12_configs import CODEC_SWEEP_CHUNKS, DATASETS, Config, h5dataio_kwargs, make_config
 from exp12_tiff import TiffStack
-from exp12_window import ECEPHYS_WINDOW_SAMPLES, OPHYS_WINDOW_FRAMES, centered_window
+from exp12_window import ECEPHYS_WINDOW_SAMPLES, OPHYS_WINDOW_FRAMES, RATES_HZ, centered_window
 
 REPO = Path(__file__).resolve().parent.parent
 RAW_PATHS = {
@@ -54,11 +54,7 @@ RAW_PATHS = {
     "ophys2": REPO / "raw_data" / "ophys2",
     "ophys3": REPO / "raw_data" / "ophys3",
 }
-# Sampling rates from the dataset notes in the README, used only to size segments of about a minute.
-RATES_HZ = {
-    "ecephys1": 30000.0, "ecephys2": 30000.0, "ecephys3": 30001.065,
-    "ophys1": 15.0, "ophys2": 30.075, "ophys3": 30.075,
-}
+# Segments of about a minute, sized with the sampling rates of exp12_window.RATES_HZ.
 SEGMENT_SECONDS = 60
 N_SEGMENTS = 10
 # The status quo (gzip 4), gzip with shuffle, and one setting from each of the other codec families

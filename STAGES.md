@@ -32,63 +32,76 @@ Each test file holds a window taken from the middle of one recording (`scripts/e
 
 Legend: ● written in stage 1, ◆ written in stage 2, ○ written in stage 1 and read again in stage 2, · not written.
 
-P1 to P4 are the stage 2 picks of each modality, chosen from the stage 1 results by the rule at `STAGE2_SETTINGS` in `scripts/exp12_configs.py`:
+P1 to P6 are the stage 2 picks of each modality, chosen from the stage 1 results by the rule at `STAGE2_SETTINGS` in `scripts/exp12_configs.py` (applied by `scripts/exp12_stage2_picks.py`):
 
 | Pick | Rule |
 |---|---|
-| P1 | fastest to read: lowest full pass read CPU among settings at least as small as gzip 4 |
-| P2 | smallest that reads and writes at an acceptable cost: highest compression ratio among settings that read no slower than gzip 4 and write no slower than gzip 9 |
-| P3 | smallest in the HDF5 library: the P2 rule applied to gzip settings only |
-| P4 | Blosc2 (or, when P1 is Blosc2, standalone lz4 or zstd): lowest full pass read CPU in that family among settings at least as small as gzip 4 |
+| P1 | fastest to read: lowest full pass read CPU among settings at least as small as gzip 4, within the 1% tie |
+| P2 | smallest that reads no slower than gzip 4 and compresses as fast as it records: highest compression ratio among settings that read no slower than gzip 4 and whose every file compresses within 1 second of CPU time per second of recording |
+| P3 | smallest that compresses fast enough: highest compression ratio among settings whose every file compresses within 6 seconds of CPU time per second of recording, so a recording of 2 probe-hours compressed on one core is ready overnight |
+| P4 to P6 | the P1 to P3 rules applied to gzip settings only, which need no plugin |
 
-A pick equal to gzip 4, or to another pick, adds nothing, so each modality has 1 to 4 distinct stage 2 settings.
+A pick equal to gzip 4, or to another pick, adds nothing, so each modality has 1 to 6 distinct stage 2 settings.
+
+The picks, from `scripts/exp12_stage2_picks.py` on the stage 1 results (`results/exp12_stage2_picks.tsv`), are in `STAGE2_SETTINGS`, with P1 in `STAGE2_ALL_CACHE_SETTINGS`:
+
+| Pick | Ecephys | Ophys |
+|---|---|---|
+| P1 | Blosc2 lz4hc 5, bitshuffle | Blosc2 lz4hc 9, shuffle |
+| P2 | Blosc2 zstd 6, bitshuffle | Blosc2 zstd 6, bitshuffle |
+| P3 | Blosc2 zstd 9, bitshuffle | Blosc2 zstd 9, shuffle |
+| P4 | gzip 4 (adds nothing) | gzip 6, HDF5 shuffle |
+| P5 | gzip 4 (adds nothing) | gzip 6, HDF5 shuffle |
+| P6 | gzip 6, HDF5 shuffle | gzip 6, HDF5 shuffle |
+
+Compression ratio and read CPU are averages over the sweep files (geometric mean of each file's ratio to gzip 4 on the same file), so a pick can be larger or slower than gzip 4 on some files. The write limits of P2 and P3 hold for every file. They count the CPU time of writing the series, compression included, per second of recording.
 
 ### Ecephys
 
 Chunk shapes in samples × channels, the same for the three datasets.
 
-| Chunk label | Chunk shape | No compression | gzip 4 | Other 37 settings | P1 | P2 | P3 | P4 |
-|---|---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
-| EC384S | 1,250 × 384 | ○ | ○ | · | ◆ | ◆ | ◆ | ◆ |
-| **EC384M** | 10,000 × 384 | ○ | ○ | ● | ○ | ○ | ○ | ○ |
-| EC384L | 30,000 × 384 | ○ | ○ | · | ◆ | ◆ | ◆ | ◆ |
-| EC64S | 7,500 × 64 | ○ | ○ | · | ◆ | ◆ | ◆ | ◆ |
-| EC64M | 60,000 × 64 | ○ | ○ | · | ◆ | ◆ | ◆ | ◆ |
-| EC64L | 180,000 × 64 | ○ | ○ | · | ◆ | ◆ | ◆ | ◆ |
-| EC32S | 15,000 × 32 | ○ | ○ | · | ◆ | ◆ | ◆ | ◆ |
-| **EC32M** | 120,000 × 32 | ○ | ○ | ● | ○ | ○ | ○ | ○ |
-| EC32L | 360,000 × 32 | ○ | ○ | · | ◆ | ◆ | ◆ | ◆ |
-| EC1S | 480,000 × 1 | ○ | ○ | · | ◆ | ◆ | ◆ | ◆ |
-| **EC1M** | 3,600,000 × 1 | ○ | ○ | ● | ○ | ○ | ○ | ○ |
-| EC1L | 12,000,000 × 1 | ○ | ○ | · | ◆ | ◆ | ◆ | ◆ |
-| ECh5py | ecephys1: 341,774 × 1; ecephys2: 224,216 × 1; ecephys3: 319,058 × 1 | · | ○ | · | · | · | · | · |
-| EChdmf | 5,461 × 384 | · | ○ | · | · | · | · | · |
-| ECneuroconv | 78,125 × 64 | · | ○ | · | · | · | · | · |
-| unchunked | contiguous | ● | · | · | · | · | · | · |
+| Chunk label | Chunk shape | No compression | gzip 4 | Other 37 settings | P1 | P2 | P3 | P4 | P5 | P6 |
+|---|---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
+| EC384S | 1,250 × 384 | ○ | ○ | · | ◆ | ◆ | ◆ | ◆ | ◆ | ◆ |
+| **EC384M** | 10,000 × 384 | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
+| EC384L | 30,000 × 384 | ○ | ○ | · | ◆ | ◆ | ◆ | ◆ | ◆ | ◆ |
+| EC64S | 7,500 × 64 | ○ | ○ | · | ◆ | ◆ | ◆ | ◆ | ◆ | ◆ |
+| EC64M | 60,000 × 64 | ○ | ○ | · | ◆ | ◆ | ◆ | ◆ | ◆ | ◆ |
+| EC64L | 180,000 × 64 | ○ | ○ | · | ◆ | ◆ | ◆ | ◆ | ◆ | ◆ |
+| EC32S | 15,000 × 32 | ○ | ○ | · | ◆ | ◆ | ◆ | ◆ | ◆ | ◆ |
+| **EC32M** | 120,000 × 32 | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
+| EC32L | 360,000 × 32 | ○ | ○ | · | ◆ | ◆ | ◆ | ◆ | ◆ | ◆ |
+| EC1S | 480,000 × 1 | ○ | ○ | · | ◆ | ◆ | ◆ | ◆ | ◆ | ◆ |
+| **EC1M** | 3,600,000 × 1 | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
+| EC1L | 12,000,000 × 1 | ○ | ○ | · | ◆ | ◆ | ◆ | ◆ | ◆ | ◆ |
+| ECh5py | ecephys1: 341,774 × 1; ecephys2: 224,216 × 1; ecephys3: 319,058 × 1 | · | ○ | · | · | · | · | · | · | · |
+| EChdmf | 5,461 × 384 | · | ○ | · | · | · | · | · | · | · |
+| ECneuroconv | 78,125 × 64 | · | ○ | · | · | · | · | · | · | · |
+| unchunked | contiguous | ○ | · | · | · | · | · | · | · | · |
 
-Bold rows are the codec sweep shapes, where every codec setting is written in stage 1, and the P1 to P4 columns mark the stage 1 file of each pick, which stage 2 reads again. ECh5py, EChdmf, and ECneuroconv are the library default chunk shapes of h5py, hdmf, and NeuroConv for the full length recording.
+Bold rows are the codec sweep shapes, where every codec setting is written in stage 1 and read again in stage 2: the other 37 settings with the ranking read only, and no compression, gzip 4, and the picks (the P1 to P6 columns) with every read. ECh5py, EChdmf, and ECneuroconv are the library default chunk shapes of h5py, hdmf, and NeuroConv for the full length recording.
 
 ### Ophys
 
 Chunk shapes in frames × height × width. The tile shapes are the same for the three datasets; the frame shapes hold fewer frames of ophys1's larger frames.
 
-| Chunk label | Chunk shape | No compression | gzip 4 | Other 37 settings | P1 | P2 | P3 | P4 |
-|---|---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
-| OCframeS | ophys1: 1 frame; ophys2, ophys3: 2 frames | ○ | ○ | · | ◆ | ◆ | ◆ | ◆ |
-| **OCframeM** | ophys1: 10 frames; ophys2, ophys3: 16 frames | ○ | ○ | ● | ○ | ○ | ○ | ○ |
-| OCframeL | ophys1: 20 frames; ophys2, ophys3: 40 frames | ○ | ○ | · | ◆ | ◆ | ◆ | ◆ |
-| OCtile128S | 32 × 128 × 128 | ○ | ○ | · | ◆ | ◆ | ◆ | ◆ |
-| OCtile128M | 256 × 128 × 128 | ○ | ○ | · | ◆ | ◆ | ◆ | ◆ |
-| OCtile128L | 640 × 128 × 128 | ○ | ○ | · | ◆ | ◆ | ◆ | ◆ |
-| OCtile16S | 2,048 × 16 × 16 | ○ | ○ | · | ◆ | ◆ | ◆ | ◆ |
-| **OCtile16M** | 10,240 × 16 × 16 | ○ | ○ | ● | ○ | ○ | ○ | ○ |
-| OCtile16L | 20,480 × 16 × 16 | ○ | ○ | · | ◆ | ◆ | ◆ | ◆ |
-| OCh5py | ophys1: 652 × 25 × 16; ophys2: 1,981 × 8 × 16; ophys3: 1,779 × 8 × 16 | · | ○ | · | · | · | · | · |
-| OChdmf | ophys1: 5 frames; ophys2, ophys3: 8 frames | · | ○ | · | · | · | · | · |
-| OCneuroconv | ophys1: 12 frames; ophys2, ophys3: 19 frames | · | ○ | · | · | · | · | · |
-| unchunked | contiguous | ● | · | · | · | · | · | · |
+| Chunk label | Chunk shape | No compression | gzip 4 | Other 37 settings | P1 | P2 | P3 | P4 | P5 | P6 |
+|---|---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
+| OCframeS | ophys1: 1 frame; ophys2, ophys3: 2 frames | ○ | ○ | · | ◆ | ◆ | ◆ | ◆ | ◆ | ◆ |
+| **OCframeM** | ophys1: 10 frames; ophys2, ophys3: 16 frames | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
+| OCframeL | ophys1: 20 frames; ophys2, ophys3: 40 frames | ○ | ○ | · | ◆ | ◆ | ◆ | ◆ | ◆ | ◆ |
+| OCtile128S | 32 × 128 × 128 | ○ | ○ | · | ◆ | ◆ | ◆ | ◆ | ◆ | ◆ |
+| OCtile128M | 256 × 128 × 128 | ○ | ○ | · | ◆ | ◆ | ◆ | ◆ | ◆ | ◆ |
+| OCtile128L | 640 × 128 × 128 | ○ | ○ | · | ◆ | ◆ | ◆ | ◆ | ◆ | ◆ |
+| OCtile16S | 2,048 × 16 × 16 | ○ | ○ | · | ◆ | ◆ | ◆ | ◆ | ◆ | ◆ |
+| **OCtile16M** | 10,240 × 16 × 16 | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
+| OCtile16L | 20,480 × 16 × 16 | ○ | ○ | · | ◆ | ◆ | ◆ | ◆ | ◆ | ◆ |
+| OCh5py | ophys1: 652 × 25 × 16; ophys2: 1,981 × 8 × 16; ophys3: 1,779 × 8 × 16 | · | ○ | · | · | · | · | · | · | · |
+| OChdmf | ophys1: 5 frames; ophys2, ophys3: 8 frames | · | ○ | · | · | · | · | · | · | · |
+| OCneuroconv | ophys1: 12 frames; ophys2, ophys3: 19 frames | · | ○ | · | · | · | · | · | · | · |
+| unchunked | contiguous | ○ | · | · | · | · | · | · | · | · |
 
-Bold rows are the codec sweep shapes, where every codec setting is written in stage 1, and the P1 to P4 columns mark the stage 1 file of each pick, which stage 2 reads again.
+Bold rows are the codec sweep shapes, where every codec setting is written in stage 1 and read again in stage 2: the other 37 settings with the ranking read only, and no compression, gzip 4, and the picks (the P1 to P6 columns) with every read.
 
 ## Reads
 
@@ -112,9 +125,11 @@ Read paths and caches of each file:
 | e1, e2, o1, o2, o4 whose batches cut across chunks | ● | ● | ● | ● | Blosc2 only |
 | e1, e2, o1, o2, o4 whose batches align with chunks, and the unchunked file | · | · | ● | · | Blosc2 only |
 | e3, e4, o3 | · | · | ● | · | Blosc2 only |
-| e1 on EC1M, settings other than no compression and gzip 4 | stage 2 picks | stage 2 picks | stage 2 picks | ● | Blosc2 only |
+| e1 on EC1M, settings other than no compression and gzip 4 | P1 in stage 2 | P1 in stage 2 | stage 2 picks | ● | Blosc2 only |
 
 1 MiB and 8 MiB are the h5py defaults with HDF5 1.x and 2.x, 32 MiB is what pynwb sets, and the fitted cache holds one row of chunks across the full width plus one chunk.
+
+In stage 2, the files of the stage 2 picks other than P1 (`STAGE2_ALL_CACHE_SETTINGS` in `scripts/exp12_configs.py`) are read without the 1 MiB and 8 MiB caches. No compression, gzip 4, and P1 keep every cache, so the small caches measure how much a fast codec reduces the cost of decompressing chunks again.
 
 ## Counts
 
@@ -122,10 +137,10 @@ Read paths and caches of each file:
 |---|---|---|
 | Ecephys writes | 417 (139 per dataset: 3 × 39 sweep, 9 × 2 other shapes, 3 defaults, unchunked) | 27 per distinct pick (9 shapes × 3 datasets) |
 | Ophys writes | 288 (96 per dataset: 2 × 39 sweep, 7 × 2 other shapes, 3 defaults, unchunked) | 21 per distinct pick (7 shapes × 3 datasets) |
-| Ecephys reads | 3,324 | 594 reads again of stage 1 files (468 off the sweep shapes, 126 of no compression and gzip 4 on them), plus 252 per standalone codec pick or 396 per Blosc2 pick: 189 or 297 reads of its stage 2 files and 63 or 99 reads again of its stage 1 files on the sweep shapes, with every cache, including the EC1M e1 reads at 1, 8, and 32 MiB |
-| Ophys reads | 3,747 | 702 reads again of stage 1 files (564 off the sweep shapes, 138 of no compression and gzip 4 on them), plus 300 per standalone codec pick or 408 per Blosc2 pick: 231 or 315 reads of its stage 2 files and 69 or 93 reads again of its stage 1 files on the sweep shapes |
-| Total | 705 writes, 7,071 reads | 48 to 192 writes, 1,848 to 4,008 reads |
+| Ecephys reads | 3,324 | 939 reads again of stage 1 files: 594 with every read of stage 1 (468 off the sweep shapes, 126 of no compression and gzip 4 on them), 12 of the unchunked files, and 333 ranking reads (e1 at the cache of the stage 2 rule) of the 37 other settings on the sweep shapes. Each distinct pick adds the reads of its stage 2 files and replaces its 9 ranking reads with every read of its stage 1 files on the sweep shapes: P1, with every cache (including the EC1M e1 reads at 1, 8, and 32 MiB), adds 243 for a standalone codec or 387 for Blosc2 (189 or 297 reads of its stage 2 files, 63 or 99 of its stage 1 files, less 9); any other pick, without the 1 MiB and 8 MiB caches, adds 171 or 315 (135 or 243, 45 or 81, less 9) |
+| Ophys reads | 3,747 | 936 reads again of stage 1 files: 702 with every read of stage 1 (564 off the sweep shapes, 138 of no compression and gzip 4 on them), 12 of the unchunked files, and 222 ranking reads (o1 at the cache of the stage 2 rule) of the 37 other settings on the sweep shapes. P1 adds 294 for a standalone codec or 402 for Blosc2 (231 or 315, 69 or 93, less 6); any other pick adds 166 or 274 (133 or 217, 39 or 63, less 6) |
+| Total | 705 writes, 7,071 reads | 48 to 288 writes, 2,212 to 4,853 reads, depending on the picks; with the picks below, 192 writes (108 ecephys, 84 ophys) and 4,179 reads (2,127 ecephys, 2,052 ophys) |
 
-P3 is always gzip and P4 is in a different family from P1, so at most two picks per modality are Blosc2.
+P4 to P6 are always gzip, so at most three picks per modality are Blosc2.
 
-Stage 2 reads again the stage 1 files its configurations are compared with: every file of the non-sweep shapes and the library defaults, and on the codec sweep shapes, the files with no compression, gzip 4, or a stage 2 setting. Every comparison between codec settings on one shape, and between shapes at one codec setting, then comes from the same read run, the stage 2 settings are also measured on the sweep shapes in a run they were not chosen from, and the files read in both runs measure how much the timings differ between runs.
+Stage 2 reads again, with every read of stage 1, the stage 1 files its configurations are compared with: the unchunked files, every file of the non-sweep shapes and the library defaults, and on the codec sweep shapes, the files with no compression, gzip 4, or a stage 2 setting. Every comparison between codec settings on one shape, and between shapes at one codec setting, then comes from the same read run, and the stage 2 settings are also measured on the sweep shapes in a run they were not chosen from. Stage 2 also reads every other file of the sweep shapes once, with the read whose CPU time ranks the settings in the stage 2 rule (e1 or o1 through h5py, with the fitted cache where the pattern runs with it and 32 MiB otherwise). The ranking that chose the stage 2 settings is then measured again in a second run, and the files read in both runs measure how much the timings differ between runs.

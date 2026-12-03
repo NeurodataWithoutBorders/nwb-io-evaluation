@@ -19,6 +19,19 @@ ECEPHYS_WINDOW_SAMPLES = 36_000_000
 # Divisible by the time extent of every ophys chunk shape (1 to 20,480 frames).
 OPHYS_WINDOW_FRAMES = 40_960
 
+# Sampling rate of each source recording, in samples or frames per second, from the dataset notes in
+# the README.
+RATES_HZ = {
+    "ecephys1": 30000.0, "ecephys2": 30000.0, "ecephys3": 30001.065,
+    "ophys1": 15.0, "ophys2": 30.075, "ophys3": 30.075,
+}
+
+
+def window_seconds(label: str) -> float:
+    """Duration of the dataset's window, in seconds of recording."""
+    samples = ECEPHYS_WINDOW_SAMPLES if label.startswith("ecephys") else OPHYS_WINDOW_FRAMES
+    return samples / RATES_HZ[label]
+
 
 def centered_window(n_total: int, n_window: int) -> tuple[int, int]:
     """Return (start, stop) of the n_window samples centered in a series of n_total samples."""

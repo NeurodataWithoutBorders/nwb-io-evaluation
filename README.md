@@ -173,7 +173,7 @@ The configurations run in two stages:
 1. Every codec setting on the codec sweep shapes, EC384M, EC32M, and EC1M for ecephys and OCframeM and OCtile16M for ophys, which ranks the codecs; no compression and gzip 4 on the other shapes (nine for ecephys, seven for ophys); and the three library default shapes. 138 configurations per ecephys dataset and 95 per ophys dataset.
 2. Codec settings chosen from the stage 1 writes and reads, by the rule documented at `STAGE2_SETTINGS` in `scripts/exp12_configs.py`, on the other shapes. Filling in `STAGE2_SETTINGS` and regenerating the tables, the write schedule, and the read schedule adds the stage 2 configurations and reads after the stage 1 ones, leaving every stage 1 row and task number unchanged.
 
-The stages run in order: stage 1 writes, stage 1 reads, stage 2 writes, stage 2 reads. The stage 2 reads also re-read the stage 1 configurations they are compared with: those on the non-sweep shapes (no compression and gzip 4) and the library defaults, and on the codec sweep shapes, no compression, gzip 4, and the stage 2 settings (with every chunk cache, including E1 on EC1M). Every comparison between codec settings on one shape, and between shapes at one codec setting, then comes from the same read run, so differences in load on the shared cluster between runs do not enter it, and the stage 2 settings are also measured on the codec sweep shapes in a run they were not chosen from. The configurations read in both runs measure how much the timings differ between runs.
+The stages run in order: stage 1 writes, stage 1 reads, stage 2 writes, stage 2 reads. The stage 2 reads also re-read, with every read of stage 1, the stage 1 configurations they are compared with: the unchunked files, those on the non-sweep shapes (no compression and gzip 4) and the library defaults, and on the codec sweep shapes, no compression, gzip 4, and the stage 2 settings. They also read every other configuration on the codec sweep shapes once, with the read whose CPU time ranks the codec settings in the stage 2 rule (E1 or O1, with the fitted cache where that pattern runs with it and 32 MiB otherwise), so the ranking that chose the stage 2 settings is measured again in a second run. No compression, gzip 4, and pick 1 (`STAGE2_ALL_CACHE_SETTINGS`) are read with every chunk cache, including E1 on EC1M, and the other stage 2 settings without the 1 MiB and 8 MiB caches. Every comparison between codec settings on one shape, and between shapes at one codec setting, then comes from the same read run, so differences in load on the shared cluster between runs do not enter it, and the stage 2 settings are also measured on the codec sweep shapes in a run they were not chosen from. The configurations read in both runs measure how much the timings differ between runs.
 
 - Codec settings: uncompressed; gzip 1, 4, 6, 9, lzf, lz4, and zstd 3, 11, 22, each with and without the HDF5 shuffle filter; Blosc2 blosclz 1, 9, lz4 1, 9, lz4hc 1, 5, 9, and zstd 2, 6, 9, each with Blosc2's shuffle and with its bitshuffle. Blosc2 zstd levels 2, 6, and 9 run zstd at levels 3, 11, and 22.
 - Library defaults, both with gzip 4 and computed for the full-length recording:
@@ -254,7 +254,7 @@ For every dataset and codec setting, the window's ratio falls within the range o
 
 ### Writing the test files
 
-Each write, one configuration or the unchunked baseline of one dataset, is a task in `scripts/exp12_write_schedule.tsv`: 705 stage 1 tasks (139 per ecephys dataset and 96 per ophys dataset), with the stage 2 tasks after them once they are added, each stage in a random order with a fixed seed. The ecephys and ophys writes are separate runs, each submitted, checked, and rerun on its own, and each starts once the raw binary or TIFF files of its three datasets exist. Within a run the tasks keep the schedule's random order, so the writes running at any one time are a mix of datasets, chunk shapes, and codecs. `scripts/exp12_write_schedule.py` documents the columns; regenerate the schedule whenever the config tables change:
+Each write, one configuration or the unchunked baseline of one dataset, is a task in `scripts/exp12_write_schedule.tsv`: 705 stage 1 tasks (139 per ecephys dataset and 96 per ophys dataset) and, after them, 192 stage 2 tasks (36 per ecephys dataset and 28 per ophys dataset), each stage in a random order with a fixed seed. The ecephys and ophys writes are separate runs, each submitted, checked, and rerun on its own, and each starts once the raw binary or TIFF files of its three datasets exist. Within a run the tasks keep the schedule's random order, so the writes running at any one time are a mix of datasets, chunk shapes, and codecs. `scripts/exp12_write_schedule.py` documents the columns; regenerate the schedule whenever the config tables change:
 
 ```bash
 python scripts/exp12_write_schedule.py
@@ -298,14 +298,14 @@ It lists files whose errors show they are corrupt, and `--delete` removes them.
 
 ### Reading the test files
 
-Each read, one test file read with one pattern, one read path, and one chunk cache setting, is a task in `scripts/exp12_read_schedule.tsv`: 7,071 stage 1 tasks, with the stage 2 tasks after them once stage 2 is chosen, each stage in a random order with a fixed seed. `scripts/exp12_read_patterns.py` defines the patterns (E1 to E4, O1 to O4), the read paths, and the cache settings, and `scripts/exp12_read_schedule.py` documents the columns. Regenerate the schedule whenever the config tables change:
+Each read, one test file read with one pattern, one read path, and one chunk cache setting, is a task in `scripts/exp12_read_schedule.tsv`: 7,071 stage 1 tasks and, after them, 4,179 stage 2 tasks (2,127 ecephys and 2,052 ophys), each stage in a random order with a fixed seed. `scripts/exp12_read_patterns.py` defines the patterns (E1 to E4, O1 to O4), the read paths, and the cache settings, and `scripts/exp12_read_schedule.py` documents the columns. Regenerate the schedule whenever the config tables change:
 
 ```bash
 python scripts/exp12_read_schedule.py
 ```
 
 - **Read paths**: every file is read with h5py and the HDF5 filters. Blosc2 files are also read with b2h5py's fast slicing, which reads the needed blocks of each chunk itself and bypasses the HDF5 chunk cache.
-- **Chunk cache**: set explicitly when the file is opened. The h5py reads of a sequential pattern (E1, E2, O1, O2, O4) whose batches cut across chunks run with 1 MiB and 8 MiB (what `h5py.File` gives with HDF5 1.x and 2.x), 32 MiB (what pynwb gives when it opens a file by path, since hdmf sets it), and a cache fitted to one row of chunks across the full width, so each chunk is decompressed once. Every other read runs with 32 MiB. On EC1M, where an E1 read with a cache smaller than one row of chunks decompresses each chunk 120 times per pass (about 6 hours per pass), E1 runs with all four caches for no compression and gzip 4 in stage 1 and for the stage 2 picks in stage 2, and with the fitted cache only for the other codec settings (`FITTED_ONLY_READS` in `scripts/exp12_read_schedule.py`).
+- **Chunk cache**: set explicitly when the file is opened. The h5py reads of a sequential pattern (E1, E2, O1, O2, O4) whose batches cut across chunks run with 1 MiB and 8 MiB (what `h5py.File` gives with HDF5 1.x and 2.x), 32 MiB (what pynwb gives when it opens a file by path, since hdmf sets it), and a cache fitted to one row of chunks across the full width, so each chunk is decompressed once. Every other read runs with 32 MiB. On EC1M, where an E1 read with a cache smaller than one row of chunks decompresses each chunk 120 times per pass (about 3 to 3.6 hours per pass with gzip 4), E1 runs with the fitted cache only for most codec settings (`FITTED_ONLY_READS` in `scripts/exp12_read_schedule.py`). It runs with all four caches for no compression and gzip 4, and in stage 2 for pick 1. In stage 2, the other stage 2 picks are read without the 1 MiB and 8 MiB caches on every shape, so on EC1M their E1 reads run with 32 MiB and the fitted cache (`STAGE2_ALL_CACHE_SETTINGS` in `scripts/exp12_configs.py`).
 - **Isolation**: each repeat or sample runs in its own child process, which evicts the file from the page cache, opens it, and times only the reads. A crashed child is recorded and the task continues. The output file is rewritten after every repeat or sample, so a job killed before it finishes keeps what it completed.
 - **Time limit**: each task fits the 24 hour limit of `scripts/exp12_read.sh`. No repeat or sample starts once it would end past 22 hours at the length of the longest so far, one still running at 22 hours is stopped, and the checks stop at 23.5 hours. A sequential pattern also stops after three repeats (samples for O4) over 170 minutes for ecephys or 100 minutes for ophys. Either stop sets `truncated`, so the completed repeats are a right-censored sample.
 - **Checks**: after the timed reads, the first and last selections of the first repeat or sample are compared with the same selections of the unchunked file, b2h5py reads of the whole window are checked against the SHA-256 the write recorded, and b2h5py's fast path must have served every timed read of the b2h5py path and none of the h5py path.
@@ -346,4 +346,50 @@ To compile the write stats and read results of one modality and stage in one tab
 ```bash
 mkdir -p results
 python scripts/exp12_results.py $MODALITY results/exp12_${MODALITY}_stage1.tsv --stage 1
+```
+
+To choose the stage 2 codec settings from the two stage 1 tables, by the rule at `STAGE2_SETTINGS` in `scripts/exp12_configs.py` (the script prints each pick and the `STAGE2_SETTINGS` entries, and writes the compression ratio, read time, and write time of every codec setting relative to gzip 4, with the picks it is):
+
+```bash
+python scripts/exp12_stage2_picks.py results/exp12_ecephys_stage1.tsv results/exp12_ophys_stage1.tsv results/exp12_stage2_picks.tsv
+```
+
+### Stage 2
+
+Before choosing the picks, check that no stage 1 read failed a correctness check (selection, SHA-256, or b2h5py fast path), in particular on the codec sweep files of the picks:
+
+```bash
+python scripts/exp12_submit_reads.py status --stage 1
+```
+
+Fill in `STAGE2_SETTINGS` and `STAGE2_ALL_CACHE_SETTINGS` in `scripts/exp12_configs.py` from what `exp12_stage2_picks.py` prints, regenerate the config tables, the write schedule, and the read schedule, check that every stage 1 row and task number is unchanged, and commit the tables, so the cluster checkout runs the same schedule:
+
+```bash
+python scripts/exp12_configs.py && python scripts/exp12_write_schedule.py && python scripts/exp12_read_schedule.py
+git diff scripts/exp12_write_schedule.tsv scripts/exp12_read_schedule.tsv | grep -c '^-[^-]'  # 0: no stage 1 task changed
+```
+
+For each modality, first submit a smoke test of the stage 2 writes: the slowest pick to write (pick 3) and the gzip pick on the longest chunks along time (EC1L or OCtile16L). Set the variables to the config ID tokens of the picks, for example `b2zstd9-bitshuf` for Blosc2 zstd 9 with bitshuffle:
+
+```bash
+MODALITY=ecephys  # or ophys
+P3=b2zstd9-bitshuf; PG=gzip6-shuf  # ophys: P3=b2zstd9-shuf
+TASKS=$(awk -F'\t' -v m="$MODALITY" -v re="^(EC1|OCtile16)L-($P3|$PG)\$" '$2 == 2 && $3 ~ "^" m && $5 ~ re {print $1}' scripts/exp12_write_schedule.tsv | paste -sd,)
+python scripts/exp12_submit_writes.py submit $MODALITY --tasks $TASKS
+```
+
+Once the stage 2 writes of a modality are complete, submit a smoke test of its stage 2 reads, on ecephys1 or ophys1: a Blosc2 pick through b2h5py on the longest chunks along time, whose SHA-256 check holds the largest blocks in memory (9.2 GB for EC1L, 16.7 GB for OCtile16L on ophys1) and runs b2h5py on these shapes for the first time; pick 1 on EC1L with E1 at 1 MiB, the longest stage 2 read; the gzip pick on EC1L with E1 at 32 MiB; and the unchunked file. Check their run times, stop reasons, and memory use against the 32 GB request, as for stage 1:
+
+```bash
+P1=b2lz4hc5-bitshuf; P2=b2zstd6-bitshuf; PG=gzip6-shuf  # ophys: P2=b2zstd6-bitshuf
+SMOKE="^(ecephys1_(unchunked_e1_h5py_32mib|EC1L-${P2}_e1_b2h5py_32mib|EC1L-${P1}_e1_h5py_1mib|EC1L-${PG}_e1_h5py_32mib)|ophys1_(unchunked_o1_h5py_32mib|OCtile16L-${P2}_o1_b2h5py_32mib))_s2\$"
+TASKS=$(awk -F'\t' -v m="$MODALITY" -v re="$SMOKE" 'NR > 1 && $3 ~ "^" m && ($3"_"$5"_"$6"_"$7"_"$8"_s"$2) ~ re {print $1}' scripts/exp12_read_schedule.tsv | paste -sd,)
+python scripts/exp12_submit_reads.py submit $MODALITY --stage 2 --tasks $TASKS
+```
+
+Then submit the rest of the stage 2 writes and, once they are complete, the stage 2 reads:
+
+```bash
+sbatch scripts/exp12_submit_writes.sh $MODALITY
+sbatch scripts/exp12_submit_reads.sh $MODALITY --stage 2 --max-own-jobs 48
 ```
