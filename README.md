@@ -348,11 +348,14 @@ mkdir -p results
 python scripts/exp12_results.py $MODALITY results/exp12_${MODALITY}_stage1.tsv --stage 1
 ```
 
-To choose the stage 2 codec settings from the two stage 1 tables, by the rule at `STAGE2_SETTINGS` in `scripts/exp12_configs.py` (the script prints each pick and the `STAGE2_SETTINGS` entries, and writes the compression ratio, read time, and write time of every codec setting relative to gzip 4, with the picks it is):
+To choose the stage 2 codec settings by the rule at `STAGE2_SETTINGS` in `scripts/exp12_configs.py`, from the stage 1 tables and the tables of a run that read every codec setting on the codec sweep shapes a second time (the first stage 2 run, kept as `results/exp12_<modality>_stage2_selection.tsv`). The script prints each pick and the `STAGE2_SETTINGS` entries, and writes the compression ratio, read time (each run and combined), and write time of every codec setting relative to gzip 4, with the picks it is:
 
 ```bash
-python scripts/exp12_stage2_picks.py results/exp12_ecephys_stage1.tsv results/exp12_ophys_stage1.tsv results/exp12_stage2_picks.tsv
+python scripts/exp12_stage2_picks.py results/exp12_ecephys_stage1.tsv results/exp12_ophys_stage1.tsv \
+    results/exp12_ecephys_stage2_selection.tsv results/exp12_ophys_stage2_selection.tsv results/exp12_stage2_picks.tsv
 ```
+
+The paper tables read the picks from `results/exp12_stage2_picks.tsv`, so keep that file and the two selection tables with the results.
 
 ### Stage 2
 

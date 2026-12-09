@@ -186,8 +186,10 @@ CODEC_SWEEP_CHUNKS = {"EC": ("EC384M", "EC32M", "EC1M"), "OC": ("OCframeM", "OCt
 
 # Codec settings (codec, level, shuffle) that stage 2 writes on every shape outside
 # CODEC_SWEEP_CHUNKS. They are chosen per modality by a fixed rule from the stage 1 writes and
-# reads of the codec sweep shapes, one cell per shape and dataset: 3 shapes x 3 datasets = 9 cells
-# per setting for ecephys and 2 x 3 = 6 for ophys. Per cell:
+# from two runs of reads of the codec sweep shapes (the stage 1 reads, and a second read of every
+# setting with the pattern of D, made by a first run of stage 2 and kept as
+# results/exp12_<modality>_stage2_selection.tsv), one cell per shape and dataset: 3 shapes x 3
+# datasets = 9 cells per setting for ecephys and 2 x 3 = 6 for ophys. Per cell:
 #
 #     R  compression ratio (write stats)
 #     D  read CPU time of the full-width sequential pattern (E1 or O1) without b2h5py, with the
@@ -196,27 +198,32 @@ CODEC_SWEEP_CHUNKS = {"EC": ("EC384M", "EC32M", "EC1M"), "OC": ("OCframeM", "OCt
 #     C  write CPU time of the series, cpu_series_s - cpu_source_read_s
 #
 # Each is divided by the gzip 4 (no shuffle) value of the same cell, and the settings are compared
-# on the geometric mean over the modality's cells. The ophys cells include ophys1, whose
+# on the geometric mean over the modality's cells; D is that mean for each run, combined over the two
+# runs by their geometric mean. The ophys cells include ophys1, whose
 # compression ratio is close to 1 for every setting, so the ophys means of R differ less than those
 # of ophys2 and ophys3 alone. Ratios within 1% of the highest count as equal, and the setting with
-# the lower D ranks first among them; a ratio within 1% of gzip 4's counts as R >= 1. The picks:
+# the lower D ranks first among them; a ratio within 1% of gzip 4's counts as R >= 1. Read times
+# within 10% of the lowest count as equally fast (exp12_stage2_picks.READ_TIE), since differences
+# that small are within the variation between runs. Every rule considers only settings whose every
+# file compresses within 6 seconds of CPU time per second of recording
+# (exp12_stage2_picks.WRITE_BUDGET), so a recording of 2 probe-hours compressed on one core is ready
+# overnight. The picks:
 #
-#     1  fastest to read: lowest D among settings with R >= 1
+#     1  fastest to read: among settings with R >= 1 whose D is within 10% of the lowest, the
+#        highest R
 #     2  smallest that reads no slower than gzip 4 and compresses as fast as it records: highest R
 #        among settings with D <= 1 whose every file compresses within 1 second of CPU time per
 #        second of recording
-#     3  smallest that compresses fast enough: highest R among settings whose every file compresses
-#        within 6 seconds of CPU time per second of recording (exp12_stage2_picks.WRITE_BUDGET), so
-#        a recording of 2 probe-hours compressed on one core is ready overnight
+#     3  smallest that compresses fast enough: highest R among all settings within the write limit
 #     4 to 6  rules 1 to 3 applied to the gzip settings only, which need no plugin
 #
 # STAGE2_SETTINGS holds the distinct picks other than gzip 4, which every shape already has, as
-# exp12_stage2_picks.py chose them from the stage 1 results (results/exp12_stage2_picks.tsv).
+# exp12_stage2_picks.py chose them from the two runs (results/exp12_stage2_picks.tsv).
 # STAGES.md lists which pick each setting is.
 STAGE2_SETTINGS: dict[str, list[tuple[str, int | None, str]]] = {
     "EC": [("blosc2-lz4hc", 5, "bitshuffle"), ("blosc2-zstd", 6, "bitshuffle"), ("blosc2-zstd", 9, "bitshuffle"),
-           ("gzip", 6, "shuffle")],
-    "OC": [("blosc2-lz4hc", 9, "shuffle"), ("blosc2-zstd", 6, "bitshuffle"), ("blosc2-zstd", 9, "shuffle"),
+           ("gzip", 4, "shuffle"), ("gzip", 6, "shuffle")],
+    "OC": [("blosc2-lz4hc", 5, "bitshuffle"), ("blosc2-zstd", 6, "bitshuffle"), ("blosc2-zstd", 9, "shuffle"),
            ("gzip", 6, "shuffle")],
 }
 
@@ -227,7 +234,7 @@ STAGE2_SETTINGS: dict[str, list[tuple[str, int | None, str]]] = {
 # cost.
 STAGE2_ALL_CACHE_SETTINGS: dict[str, list[tuple[str, int | None, str]]] = {
     "EC": [("blosc2-lz4hc", 5, "bitshuffle")],
-    "OC": [("blosc2-lz4hc", 9, "shuffle")],
+    "OC": [("blosc2-lz4hc", 5, "bitshuffle")],
 }
 
 
