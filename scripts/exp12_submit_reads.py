@@ -56,12 +56,14 @@ SUBMITTED_PATH = LOG_DIR / "exp12_read_submitted.tsv"
 SUBMITTED_COLUMNS = ("name", "job_id", "submitted_utc")
 
 
-def sbatch_command(task: ReadTask) -> list[str]:
+def sbatch_command(task: ReadTask, exclude: str | None = None) -> list[str]:
+    """The sbatch command of a task, keeping its job off the nodes in `exclude` if given."""
     return [
         "sbatch", "--parsable",
         f"--job-name=exp12_read_{task.name}",
         f"--output={LOG_DIR}/{task.name}--%j-out.log",
         f"--error={LOG_DIR}/{task.name}--%j-err.log",
+        *([f"--exclude={exclude}"] if exclude else []),
         str(READ_SCRIPT), str(task.task),
     ]
 
@@ -108,7 +110,7 @@ def submit(args: argparse.Namespace) -> None:
 
     if args.dry_run:
         for task in remaining:
-            print(" ".join(sbatch_command(task)))
+            print(" ".join(sbatch_command(task, args.exclude)))
         return
 
     LOG_DIR.mkdir(exist_ok=True)
@@ -126,7 +128,7 @@ def submit(args: argparse.Namespace) -> None:
                 free = 0
             while free > 0 and remaining:
                 task = remaining[0]
-                proc = subprocess.run(sbatch_command(task), capture_output=True, text=True, env=env)
+                proc = subprocess.run(sbatch_command(task, args.exclude), capture_output=True, text=True, env=env)
                 if proc.returncode != 0:
                     print(f"sbatch failed for task {task.task}, retrying later: {proc.stderr.strip()}",
                           flush=True)
@@ -189,6 +191,8 @@ def main() -> None:
                           help="most read jobs of the modality in the queue (default no separate cap)")
     p_submit.add_argument("--poll-s", type=int, default=DEFAULT_POLL_S,
                           help=f"seconds between queue checks (default {DEFAULT_POLL_S})")
+    p_submit.add_argument("--exclude",
+                          help="comma-separated nodes the jobs must not run on, passed to sbatch --exclude")
     p_submit.add_argument("--dry-run", action="store_true", help="print the sbatch commands only")
     p_submit.set_defaults(func=submit)
     p_status = commands.add_parser("status", help="report the state of every task")
